@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>東京美食地圖 (Tabelog 3.8+ & 百名店)</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #f8f9fa;
+            --card-bg: #ffffff;
+            --text-main: #333;
+            /* 分類顏色定義 */
+            --c-sweets: #e91e63;
+            --c-coffee: #795548;
+            --c-ramen: #d32f2f;
+            --c-sushi: #1a237e;
+            --c-yakiniku: #e65100;
+            --c-hamburg: #8d6e63;
+            --c-omurice: #fbc02d;
+            --c-curry: #f57f17;
+            --c-diner: #388e3c;
+            /* 新增顏色 */
+            --c-itamae: #455a64; /* 板前深藍灰 */
+            --c-izakaya: #7b1fa2; /* 居酒屋紫 */
+            --c-tonkatsu: #a1887f; /* 豬排炸物色 */
+            --c-veggie: #4caf50;   /* 蔬食綠 */
+            
+            --c-default: #607d8b;
+        }
+
+        * { box-sizing: border-box; }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: 'Roboto', 'Noto Sans JP', sans-serif;
+            color: var(--text-main);
+            background: var(--bg-color);
+            overflow: hidden;
+        }
+
+        .app-container {
+            display: flex;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* 1. 左側邊欄 */
+        .sidebar {
+            width: 380px;
+            background: var(--card-bg);
+            display: flex;
+            flex-direction: column;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            z-index: 1002;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar-header {
+            padding: 15px 20px;
+            background: #2c3e50;
+            color: white;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            flex-shrink: 0;
+        }
+
+        .sidebar-header h1 {
+            margin: 0 0 10px 0;
+            font-size: 1.3rem;
+            font-weight: 700;
+        }
+
+        /* 搜尋框樣式 (新增) */
+        .search-box {
+            width: 100%;
+            padding: 8px 12px;
+            border-radius: 4px;
+            border: none;
+            margin-bottom: 10px;
+            font-size: 0.95rem;
+            font-family: inherit;
+        }
+        .search-box:focus { outline: 2px solid #00bcd4; }
+        
+        /* 定位按鈕 */
+        .location-btn {
+            width: 100%;
+            padding: 8px;
+            background: #00bcd4;
+            border: none;
+            color: white;
+            border-radius: 4px;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: background 0.2s;
+        }
+        .location-btn:hover { background: #0097a7; }
+
+        /* 可滑動的篩選列 */
+        .filter-container {
+            border-bottom: 1px solid #eee;
+            padding: 10px 0;
+            overflow-x: auto;
+            white-space: nowrap;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            background: #fcfcfc;
+        }
+        .filter-container::-webkit-scrollbar { display: none; }
+
+        .filter-wrapper {
+            padding: 0 15px;
+            display: inline-flex;
+            gap: 8px;
+        }
+
+        .filter-btn {
+            border: none;
+            padding: 6px 14px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.85rem;
+            transition: all 0.2s;
+            background: #eee;
+            color: #666;
+            flex-shrink: 0;
+        }
+
+        .filter-btn.active { background: #2c3e50; color: white; }
+
+        /* 店家列表 */
+        .shop-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px;
+        }
+
+        .shop-item {
+            background: white;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            border: 1px solid #eee;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .shop-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        .badge-100 {
+            position: absolute;
+            top: 0;
+            right: 0;
+            background: linear-gradient(135deg, #ffd700, #ff8c00);
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: bold;
+            padding: 2px 8px;
+            border-bottom-left-radius: 8px;
+            box-shadow: -1px 1px 3px rgba(0,0,0,0.2);
+        }
+
+        .shop-score {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-right: 15px;
+            min-width: 45px;
+            text-align: center;
+        }
+
+        .shop-info { flex: 1; }
+        .shop-info h3 { margin: 0 0 5px 0; font-size: 1rem; padding-right: 20px; }
+        .category-pill { 
+            font-size: 0.75rem; 
+            padding: 2px 6px; 
+            border-radius: 4px; 
+            color: white; 
+            display: inline-block;
+            margin-right: 5px;
+        }
+        .shop-info .area { font-size: 0.85rem; color: #555; margin-top: 3px; }
+
+        /* 詳情面板 */
+        .detail-panel {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            z-index: 20;
+            transform: translateX(-100%);
+            transition: transform 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .detail-panel.open { transform: translateX(0); }
+
+        .detail-header {
+            position: relative;
+            height: 140px;
+            background: #333;
+            color: white;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+        }
+
+        .back-btn {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .detail-content {
+            padding: 20px;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        /* 按鈕群組 */
+        .btn-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .btn-action {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            padding: 12px;
+            text-align: center;
+            text-decoration: none;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: opacity 0.2s;
+            font-size: 0.95rem;
+        }
+        .btn-action:hover { opacity: 0.9; }
+        
+        .btn-reserve { background: #2e7d32; color: white; } /* 預約按鈕 (綠色) */
+        .btn-tabelog { background: #d32f2f; color: white; }
+        .btn-google { background: #4285F4; color: white; }
+
+        /* 地圖區域 */
+        .map-wrapper { flex: 1; position: relative; }
+        #map { height: 100%; width: 100%; }
+
+        /* Marker 樣式 */
+        .custom-marker-icon { background: transparent; border: none; }
+        .marker-pin { filter: drop-shadow(0 3px 5px rgba(0,0,0,0.3)); transition: transform 0.2s; cursor: pointer; }
+        .marker-pin:hover { transform: scale(1.1) translateY(-5px); z-index: 999; }
+
+        @media (max-width: 768px) {
+            .app-container { flex-direction: column-reverse; }
+            .sidebar { width: 100%; height: 50%; box-shadow: 0 -2px 10px rgba(0,0,0,0.1); }
+            .map-wrapper { height: 50%; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h1>東京美食地圖 (3.8+)</h1>
+            <!-- 搜尋功能 -->
+            <input type="text" id="searchInput" class="search-box" placeholder="搜尋店名..." oninput="searchShops()">
+            
+            <button class="location-btn" onclick="findNearby()">
+                <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M8 16s6-5.686 6-10A6 6 0 0 0 2 6c0 4.314 6 10 6 10zm0-7a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg>
+                搜尋附近 1km 的名店
+            </button>
+        </div>
+        
+        <!-- 橫向滑動篩選器 -->
+        <div class="filter-container">
+            <div class="filter-wrapper">
+                <button class="filter-btn active" onclick="filterShops('all')">全部</button>
+                <button class="filter-btn" onclick="filterShops('sweets')">甜點</button>
+                <button class="filter-btn" onclick="filterShops('coffee')">咖啡</button>
+                <button class="filter-btn" onclick="filterShops('ramen')">拉麵</button>
+                <button class="filter-btn" onclick="filterShops('sushi')">壽司</button>
+                <button class="filter-btn" onclick="filterShops('yakiniku')">燒肉</button>
+                <button class="filter-btn" onclick="filterShops('itamae')">板前料理</button>
+                <button class="filter-btn" onclick="filterShops('izakaya')">居酒屋</button>
+                <button class="filter-btn" onclick="filterShops('tonkatsu')">豬排</button>
+                <button class="filter-btn" onclick="filterShops('hamburg')">漢堡排</button>
+                <button class="filter-btn" onclick="filterShops('omurice')">蛋包飯</button>
+                <button class="filter-btn" onclick="filterShops('curry')">咖哩</button>
+                <button class="filter-btn" onclick="filterShops('veggie')">蔬食</button>
+            </div>
+        </div>
+
+        <div class="shop-list" id="shopList"></div>
+
+        <!-- 詳情面板 -->
+        <div class="detail-panel" id="detailPanel">
+            <div class="detail-header" id="detailHeader">
+                <button class="back-btn" onclick="closeDetail()">← 返回</button>
+                <div id="detailBadge" style="position: absolute; top: 20px; right: 20px; background: gold; color: #333; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 0.8rem; display: none;">百名店</div>
+                <h2 id="detailName" style="margin:0; font-size:1.3rem;">Shop Name</h2>
+                <div id="detailRating" style="font-size:1.5rem; color:#ffd700; font-weight:bold;">4.00</div>
+            </div>
+            <div class="detail-content">
+                <div style="margin-bottom: 15px;">
+                    <span id="detailTag" class="category-pill">Category</span>
+                    <span id="detailArea" style="color:#666; font-size:0.9rem;">Area</span>
+                </div>
+                <p id="detailDesc" style="line-height: 1.6; color: #444;">Desc</p>
+                
+                <div style="margin-top:20px; border-top:1px solid #eee; padding-top:15px;">
+                    <strong>特色推薦：</strong>
+                    <ul id="detailMenu" style="color:#555; padding-left:20px;"></ul>
+                </div>
+
+                <div class="btn-group">
+                    <!-- 新增預約連結 -->
+                    <a id="reserveLink" href="#" target="_blank" class="btn-action btn-reserve" style="display:none;">
+                        📅 線上預約 (Book Now)
+                    </a>
+                    
+                    <a id="googleMapLink" href="#" target="_blank" class="btn-action btn-google">📍 開啟 Google Maps</a>
+                    <a id="detailLink" href="#" target="_blank" class="btn-action btn-tabelog">查看 Tabelog 詳細資訊</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="map-wrapper">
+        <div id="map"></div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+   // --- 1. 擴充版數據庫 (真實 Tabelog 高分名店 - 約 40 間) ---
+    const shops = [
+        // --- Sweets (甜點) ---
+        { id: 1, name: "a tes souhaits! (アテスウェイ)", lat: 35.7044, lng: 139.5845, rating: 3.98, category: "sweets", area: "吉祥寺", desc: "東京甜點王者，鮮奶油蒙布朗。", menu: ["Mont Blanc"], url: "https://tabelog.com/tokyo/A1320/A132001/13005853/", is_famous: true, reserve_url: "" },
+        { id: 2, name: "Pâtisserie Ryoco", lat: 35.6336, lng: 139.7325, rating: 3.95, category: "sweets", area: "高輪台", desc: "完全預約制，神之泡芙與蛋糕。", menu: ["Chou à la crème"], url: "https://tabelog.com/tokyo/A1316/A131603/13137010/", is_famous: true, reserve_url: "https://www.omakase.in/" },
+        { id: 3, name: "ASTERISQUE (アステリスク)", lat: 35.6681, lng: 139.6806, rating: 3.88, category: "sweets", area: "代代木上原", desc: "和泉光一主廚，現代感慕斯。", menu: ["Mirage"], url: "https://tabelog.com/tokyo/A1318/A131811/13140735/", is_famous: true, reserve_url: "" },
+        { id: 4, name: "Asako Iwayanagi", lat: 35.6076, lng: 139.6490, rating: 3.85, category: "sweets", area: "等々力", desc: "寶石般的聖代，預約困難。", menu: ["Parfait Bijou"], url: "https://tabelog.com/tokyo/A1317/A131715/13189509/", is_famous: true, reserve_url: "https://www.creak.jp/" },
+        { id: 5, name: "Hidemi Sugino (イデミスギノ)", lat: 35.6749, lng: 139.7686, rating: 3.90, category: "sweets", area: "京橋", desc: "慕斯之神 (已歇業或轉型，保留作紀念)。", menu: ["Ambroisie"], url: "https://tabelog.com/tokyo/A1302/A130202/13002285/", is_famous: true, reserve_url: "" },
+        
+        // --- Coffee (咖啡) ---
+        { id: 10, name: "Cafe de L'Ambre", lat: 35.6706, lng: 139.7632, rating: 3.86, category: "coffee", area: "銀座", desc: "傳奇陳年豆手沖，昭和風情。", menu: ["Old Beans"], url: "https://tabelog.com/tokyo/A1301/A130101/13002564/", is_famous: true, reserve_url: "" },
+        { id: 11, name: "KOFFEE MAMEYA", lat: 35.6667, lng: 139.7115, rating: 3.83, category: "coffee", area: "表參道", desc: "咖啡豆藥局，無座位。", menu: ["Geisha Cold Brew"], url: "https://tabelog.com/tokyo/A1306/A130602/13205322/", is_famous: false, reserve_url: "" },
+        { id: 12, name: "Turret Coffee", lat: 35.6645, lng: 139.7722, rating: 3.80, category: "coffee", area: "築地", desc: "極致濃郁拿鐵。", menu: ["Turret Latte"], url: "https://tabelog.com/tokyo/A1313/A131301/13161748/", is_famous: true, reserve_url: "" },
+        { id: 13, name: "Glitch Coffee", lat: 35.6943, lng: 139.7605, rating: 3.82, category: "coffee", area: "神保町", desc: "淺焙單品咖啡先驅。", menu: ["Ethiopia Natural"], url: "https://tabelog.com/tokyo/A1310/A131003/13181039/", is_famous: true, reserve_url: "" },
+
+        // --- Ramen (拉麵) ---
+        { id: 20, name: "Ginza Hachigou (銀座 八五)", lat: 35.6723, lng: 139.7709, rating: 3.92, category: "ramen", area: "銀座", desc: "米其林一星，法式清湯風格。", menu: ["中華そば"], url: "https://tabelog.com/tokyo/A1301/A130101/13228602/", is_famous: true, reserve_url: "https://www.tablecheck.com/" },
+        { id: 21, name: "Ramen Jiro Mita (ラーメン二郎 三田本店)", lat: 35.6480, lng: 139.7416, rating: 3.83, category: "ramen", area: "三田", desc: "二郎系拉麵的總本山，朝聖地。", menu: ["ラーメン"], url: "https://tabelog.com/tokyo/A1314/A131402/13006051/", is_famous: true, reserve_url: "" },
+        { id: 22, name: "Creation Ramen Nakiryu (鳴龍)", lat: 35.7294, lng: 139.7307, rating: 3.85, category: "ramen", area: "大塚", desc: "米其林一星擔擔麵。", menu: ["担担麵"], url: "https://tabelog.com/tokyo/A1323/A132302/13141329/", is_famous: true, reserve_url: "" },
+        { id: 23, name: "Chuka Soba Tomita (中華蕎麦 とみ田)", lat: 35.7679, lng: 139.8973, rating: 4.15, category: "ramen", area: "松戶(近東京)", desc: "沾麵界的王者 (雖然在千葉但必列入)。", menu: ["つけ麺"], url: "https://tabelog.com/chiba/A1203/A120302/12000422/", is_famous: true, reserve_url: "https://omakase.in/" },
+        { id: 24, name: "Menya Itto (麺屋 一燈)", lat: 35.7142, lng: 139.8588, rating: 3.95, category: "ramen", area: "新小岩", desc: "口感細緻的雞湯沾麵。", menu: ["濃厚魚介沾麵"], url: "https://tabelog.com/tokyo/A1312/A131204/13111737/", is_famous: true, reserve_url: "https://epark.jp/" },
+
+        // --- Sushi (壽司) ---
+        { id: 30, name: "Sushi Saito (鮨 さいとう)", lat: 35.6698, lng: 139.7408, rating: 4.56, category: "sushi", area: "六本木", desc: "壽司之神，預約極困難。", menu: ["Omakase"], url: "https://tabelog.com/tokyo/A1306/A130603/13015251/", is_famous: true, reserve_url: "" },
+        { id: 31, name: "Sugita (日本橋蛎殻町 すぎた)", lat: 35.6826, lng: 139.7848, rating: 4.65, category: "sushi", area: "水天宮前", desc: "目前東京評分最高的江戶前壽司。", menu: ["Omakase"], url: "https://tabelog.com/tokyo/A1302/A130204/13018162/", is_famous: true, reserve_url: "https://omakase.in/" },
+        { id: 32, name: "Amamoto (東麻布 天本)", lat: 35.6565, lng: 139.7432, rating: 4.58, category: "sushi", area: "赤羽橋", desc: "獲得米其林二星的超人氣店。", menu: ["Omakase"], url: "https://tabelog.com/tokyo/A1314/A131401/13196420/", is_famous: true, reserve_url: "https://omakase.in/" },
+        
+        // --- Yakiniku (燒肉) ---
+        { id: 40, name: "Yoroniku (よろにく)", lat: 35.6633, lng: 139.7185, rating: 4.28, category: "yakiniku", area: "南青山", desc: "燒肉界的懷石料理，專人代烤。", menu: ["絲綢里肌"], url: "https://tabelog.com/tokyo/A1306/A130602/13042979/", is_famous: true, reserve_url: "https://www.omakase.in/" },
+        { id: 41, name: "SATO Briand (SATOブリアン)", lat: 35.7056, lng: 139.6360, rating: 4.18, category: "yakiniku", area: "阿佐谷", desc: "以九州和牛夏多布里昂部位聞名。", menu: ["Buri Meshi"], url: "https://tabelog.com/tokyo/A1319/A131905/13127046/", is_famous: true, reserve_url: "https://reserve.resebook.jp/" },
+        { id: 42, name: "Yakiniku Jumbo Hanare (ジャンボ はなれ)", lat: 35.7090, lng: 139.7592, rating: 4.25, category: "yakiniku", area: "本鄉三丁目", desc: "「野原燒」是必吃名物。", menu: ["野原燒"], url: "https://tabelog.com/tokyo/A1310/A131004/13160962/", is_famous: true, reserve_url: "https://omakase.in/" },
+
+        // --- Hamburg (漢堡排) ---
+        { id: 50, name: "Hikiyone (挽肉と米)", lat: 35.6585, lng: 139.6970, rating: 3.82, category: "hamburg", area: "渋谷", desc: "現烤炭火漢堡排熱潮的始祖。", menu: ["漢堡排定食"], url: "https://tabelog.com/tokyo/A1320/A132001/13246332/", is_famous: false, reserve_url: "https://www.tablecheck.com/ja/shops/hikinikutokome/reserve" },
+        { id: 51, name: "Meat Yazawa (ミート矢澤)", lat: 35.6268, lng: 139.7230, rating: 3.78, category: "hamburg", area: "五反田", desc: "A5黑毛和牛漢堡排名店。", menu: ["黑毛和牛漢堡排"], url: "https://tabelog.com/tokyo/A1316/A131603/13042337/", is_famous: true, reserve_url: "" },
+
+        // --- Omurice (蛋包飯) ---
+        { id: 60, name: "Loup de mer", lat: 35.6946, lng: 139.7678, rating: 3.79, category: "omurice", area: "神田", desc: "正統洋食，蛋包飯口感滑嫩。", menu: ["Dry Curry Omurice"], url: "https://tabelog.com/tokyo/A1310/A131002/13000574/", is_famous: true, reserve_url: "" },
+        { id: 61, name: "Azabu Shokudo (麻布食堂)", lat: 35.6593, lng: 139.7208, rating: 3.75, category: "omurice", area: "西麻布", desc: "外觀完美的傳統蛋包飯。", menu: ["蛋包飯"], url: "https://tabelog.com/tokyo/A1307/A130703/13001363/", is_famous: true, reserve_url: "" },
+
+        // --- Curry (咖哩) ---
+        { id: 70, name: "Bondy (ボンディ)", lat: 35.6958, lng: 139.7594, rating: 3.90, category: "curry", area: "神保町", desc: "歐風咖哩的王者，附馬鈴薯。", menu: ["牛肉咖哩"], url: "https://tabelog.com/tokyo/A1310/A131003/13000439/", is_famous: true, reserve_url: "" },
+        { id: 71, name: "Tomato (トマト)", lat: 35.7042, lng: 139.6193, rating: 4.15, category: "curry", area: "荻窪", desc: "全日本評分最高的歐風咖哩，需排隊。", menu: ["和牛咖哩"], url: "https://tabelog.com/tokyo/A1319/A131906/13001112/", is_famous: true, reserve_url: "" },
+        { id: 72, name: "Yoshida Curry (吉田カレー)", lat: 35.7045, lng: 139.6178, rating: 3.88, category: "curry", area: "荻窪", desc: "店規嚴格但極度美味的獨特咖哩。", menu: ["Mix Curry"], url: "https://tabelog.com/tokyo/A1319/A131906/13131787/", is_famous: true, reserve_url: "" },
+
+        // --- Itamae/Kappo (板前/懷石) ---
+        { id: 80, name: "Kyoaji (京味)", lat: 35.6675, lng: 139.7562, rating: 4.70, category: "itamae", area: "新橋", desc: "傳說中的京料理 (已故大師，精神永存)。", menu: ["京料理"], url: "https://tabelog.com/tokyo/A1301/A130103/13002887/", is_famous: true, reserve_url: "" },
+        { id: 81, name: "Ishikawa (神楽坂 石かわ)", lat: 35.7011, lng: 139.7405, rating: 4.35, category: "itamae", area: "神樂坂", desc: "米其林三星，極致的日本料理。", menu: ["Kaiseki"], url: "https://tabelog.com/tokyo/A1309/A130905/13004079/", is_famous: true, reserve_url: "https://omakase.in/" },
+        { id: 82, name: "Ryugin (龍吟)", lat: 35.6738, lng: 139.7597, rating: 4.40, category: "itamae", area: "日比谷", desc: "山本征治主廚的分子料理與傳統結合。", menu: ["Kaiseki"], url: "https://tabelog.com/tokyo/A1301/A130102/13224899/", is_famous: true, reserve_url: "https://www.omakase.in/" },
+
+        // --- Izakaya (居酒屋) ---
+        { id: 90, name: "Kishidaya (岸田屋)", lat: 35.6635, lng: 139.7820, rating: 3.84, category: "izakaya", area: "月島", desc: "東京三大煮込み名店。", menu: ["牛筋煮込み"], url: "https://tabelog.com/tokyo/A1313/A131302/13002239/", is_famous: true, reserve_url: "" },
+        { id: 91, name: "Uoshin (魚真)", lat: 35.6601, lng: 139.6975, rating: 3.65, category: "izakaya", area: "渋谷", desc: "CP值極高的海鮮居酒屋 (雖然分數未達3.8但極推薦)。", menu: ["刺身拼盤"], url: "https://tabelog.com/tokyo/A1303/A130301/13008320/", is_famous: false, reserve_url: "https://yoyaku.toreta.in/uoshin-shibuya/" },
+        { id: 92, name: "Torishiki (鳥しき)", lat: 35.6338, lng: 139.7158, rating: 4.45, category: "izakaya", area: "目黒", desc: "日本最難預約的燒鳥(Yakitori)名店。", menu: ["Omakase"], url: "https://tabelog.com/tokyo/A1316/A131601/13041029/", is_famous: true, reserve_url: "https://omakase.in/" },
+
+        // --- Tonkatsu (豬排) ---
+        { id: 100, name: "Narikura (成蔵)", lat: 35.6975, lng: 139.6450, rating: 4.05, category: "tonkatsu", area: "南阿佐谷", desc: "低溫油炸的白色豬排。", menu: ["シャ豚ブリアン"], url: "https://tabelog.com/tokyo/A1319/A131905/13236380/", is_famous: true, reserve_url: "https://www.omakase.in/r/ny104866" },
+        { id: 101, name: "Tonkatsu Marugo (丸五)", lat: 35.7005, lng: 139.7716, rating: 3.88, category: "tonkatsu", area: "秋葉原", desc: "秋葉原的傳奇豬排店。", menu: ["特ロースかつ"], url: "https://tabelog.com/tokyo/A1310/A131001/13000379/", is_famous: true, reserve_url: "" },
+        { id: 102, name: "Tonki (とんき)", lat: 35.6341, lng: 139.7153, rating: 3.75, category: "tonkatsu", area: "目黒", desc: "獨特麵衣與職人秀，老字號。", menu: ["Rosu Katsu"], url: "https://tabelog.com/tokyo/A1316/A131601/13002040/", is_famous: true, reserve_url: "" },
+
+        // --- Veggie (蔬食/精進) ---
+        { id: 110, name: "Daigo (醍醐)", lat: 35.6580, lng: 139.7465, rating: 3.92, category: "veggie", area: "愛宕", desc: "米其林二星的精進料理。", menu: ["精進懷石"], url: "https://tabelog.com/tokyo/A1307/A130704/13001479/", is_famous: true, reserve_url: "https://www.tablecheck.com/shops/daigo/reserve" },
+        { id: 111, name: "Itosho (いと正)", lat: 35.6545, lng: 139.7285, rating: 3.72, category: "veggie", area: "麻布十番", desc: "米其林一星，普茶料理(素食)。", menu: ["普茶料理"], url: "https://tabelog.com/tokyo/A1307/A130702/13001664/", is_famous: false, reserve_url: "" }
+    ];
+
+    // 顏色映射表
+    const categoryColors = {
+        sweets: '#e91e63', coffee: '#795548', ramen: '#d32f2f', sushi: '#1a237e',
+        yakiniku: '#e65100', hamburg: '#8d6e63', omurice: '#fbc02d', curry: '#f57f17',
+        itamae: '#455a64', izakaya: '#7b1fa2', tonkatsu: '#a1887f', veggie: '#4caf50',
+        default: '#607d8b'
+    };
+
+    // --- 地圖初始化 ---
+    const map = L.map('map', { zoomControl: false }).setView([35.6812, 139.7671], 12);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; CARTO', maxZoom: 19
+    }).addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    let markers = [];
+    let userMarker = null;
+
+    // --- SVG Icon ---
+    function createSvgIcon(score, category) {
+        const color = categoryColors[category] || categoryColors.default;
+        const svgHtml = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="50" viewBox="0 0 40 50" class="marker-pin">
+                <ellipse cx="20" cy="48" rx="10" ry="2" fill="rgba(0,0,0,0.3)" />
+                <path d="M20 0C8.954 0 0 8.954 0 20c0 15 20 30 20 30s20-15 20-30c0-11.046-8.954-20-20-20z" fill="${color}" />
+                <circle cx="20" cy="20" r="14" fill="white" />
+                <text x="20" y="24" font-family="Arial" font-size="11" font-weight="bold" fill="${color}" text-anchor="middle">${score}</text>
+            </svg>
+        `;
+        return L.divIcon({
+            html: svgHtml, className: 'custom-marker-icon',
+            iconSize: [40, 50], iconAnchor: [20, 50], popupAnchor: [0, -55]
+        });
+    }
+
+    // --- 渲染邏輯 ---
+    function renderShops(filteredShops) {
+        const listContainer = document.getElementById('shopList');
+        listContainer.innerHTML = '';
+        markers.forEach(m => map.removeLayer(m));
+        markers = [];
+
+        if (filteredShops.length === 0) {
+            listContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#888;">找不到相關店家</div>';
+            return;
+        }
+
+        filteredShops.forEach(shop => {
+            const color = categoryColors[shop.category] || categoryColors.default;
+            const item = document.createElement('div');
+            item.className = 'shop-item';
+            item.onclick = () => {
+                showDetail(shop);
+                map.flyTo([shop.lat, shop.lng], 16, { duration: 1.5 });
+            };
+            
+            const badgeHtml = shop.is_famous ? '<div class="badge-100">百名店</div>' : '';
+
+            item.innerHTML = `
+                ${badgeHtml}
+                <div class="shop-score" style="color:${color}">${shop.rating}</div>
+                <div class="shop-info">
+                    <h3>${shop.name}</h3>
+                    <div><span class="category-pill" style="background:${color}">${shop.category.toUpperCase()}</span></div>
+                    <div class="area">📍 ${shop.area}</div>
+                </div>
+            `;
+            listContainer.appendChild(item);
+
+            const marker = L.marker([shop.lat, shop.lng], {
+                icon: createSvgIcon(shop.rating, shop.category)
+            }).addTo(map);
+
+            marker.on('click', () => showDetail(shop));
+            marker.bindTooltip(shop.name, { direction: 'top', offset: [0, -50] });
+            markers.push(marker);
+        });
+    }
+
+    // --- 搜尋功能 (新增) ---
+    function searchShops() {
+        const query = document.getElementById('searchInput').value.toLowerCase();
+        
+        // 搜尋時移除所有分類按鈕的 active 狀態，因為搜尋範圍是全域
+        document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+
+        const results = shops.filter(s => 
+            s.name.toLowerCase().includes(query) || 
+            s.area.toLowerCase().includes(query)
+        );
+        
+        renderShops(results);
+        closeDetail();
+    }
+
+    // --- 篩選控制 ---
+    function filterShops(type) {
+        // 清空搜尋框
+        document.getElementById('searchInput').value = '';
+        
+        document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
+        
+        // 根據 type 找到對應按鈕 (這裡用迴圈簡單匹配)
+        const labels = {
+            all:'全部', sweets:'甜點', coffee:'咖啡', ramen:'拉麵', sushi:'壽司', 
+            yakiniku:'燒肉', hamburg:'漢堡排', omurice:'蛋包飯', curry:'咖哩', 
+            itamae:'板前料理', izakaya:'居酒屋', tonkatsu:'豬排', veggie:'蔬食'
+        };
+        const targetLabel = labels[type];
+        
+        const btns = document.querySelectorAll('.filter-btn');
+        for(let btn of btns) {
+            if(btn.innerText === targetLabel) {
+                btn.classList.add('active');
+                break;
+            }
+        }
+
+        const result = (type === 'all') ? shops : shops.filter(s => s.category === type);
+        renderShops(result);
+        closeDetail();
+    }
+
+    // --- 定位功能 ---
+    function findNearby() {
+        if (!navigator.geolocation) { alert("瀏覽器不支援定位"); return; }
+        const btn = document.querySelector('.location-btn');
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '定位中...';
+
+        navigator.geolocation.getCurrentPosition((position) => {
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            
+            if (userMarker) map.removeLayer(userMarker);
+            userMarker = L.circleMarker([lat, lng], { radius: 8, fillColor: '#2196F3', color: '#fff', weight: 2, fillOpacity: 1 }).addTo(map).bindPopup("您的位置").openPopup();
+            map.setView([lat, lng], 14);
+
+            const nearby = shops.filter(s => getDist(lat, lng, s.lat, s.lng) <= 1.0);
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            renderShops(nearby);
+            btn.innerHTML = originalText;
+            if (nearby.length === 0) alert("附近 1km 內無名店資料");
+        }, () => {
+            alert("無法取得位置");
+            btn.innerHTML = originalText;
+        });
+    }
+
+    function getDist(lat1, lon1, lat2, lon2) {
+        var R = 6371; var dLat = (lat2-lat1)*(Math.PI/180); var dLon = (lon2-lon1)*(Math.PI/180);
+        var a = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(lat1*(Math.PI/180))*Math.cos(lat2*(Math.PI/180))*Math.sin(dLon/2)*Math.sin(dLon/2);
+        return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+    }
+
+    // --- 詳情面板 ---
+    function showDetail(shop) {
+        const panel = document.getElementById('detailPanel');
+        const color = categoryColors[shop.category] || categoryColors.default;
+
+        document.getElementById('detailName').innerText = shop.name;
+        document.getElementById('detailRating').innerText = shop.rating;
+        document.getElementById('detailDesc').innerText = shop.desc;
+        document.getElementById('detailArea').innerText = `📍 ${shop.area}`;
+        
+        // 百名店標記
+        const badge = document.getElementById('detailBadge');
+        badge.style.display = shop.is_famous ? 'block' : 'none';
+        badge.innerText = "Tabelog 百名店";
+
+        // 預約按鈕邏輯 (新增)
+        const reserveBtn = document.getElementById('reserveLink');
+        if (shop.reserve_url) {
+            reserveBtn.style.display = 'flex';
+            reserveBtn.href = shop.reserve_url;
+        } else {
+            reserveBtn.style.display = 'none';
+        }
+
+        document.getElementById('detailLink').href = shop.url;
+        document.getElementById('googleMapLink').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.name)}`;
+
+        const tagEl = document.getElementById('detailTag');
+        tagEl.innerText = shop.category.toUpperCase();
+        tagEl.style.background = color;
+
+        document.getElementById('detailMenu').innerHTML = shop.menu.map(m => `<li>${m}</li>`).join('');
+        panel.classList.add('open');
+    }
+
+    function closeDetail() {
+        document.getElementById('detailPanel').classList.remove('open');
+    }
+
+    renderShops(shops);
+
+</script>
+</body>
+</html>
